@@ -10,7 +10,7 @@ export function getSavedBingos() {
           (card) =>
             card &&
             typeof card.id === "string" &&
-            [3, 5, 7].includes(card.size) &&
+            [3, 4, 5, 6, 7].includes(card.size) &&
             Array.isArray(card.bingoData) &&
             card.bingoData.length === card.size ** 2 &&
             card.bingoData.every((song) => song && typeof song.title === "string") &&

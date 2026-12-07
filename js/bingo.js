@@ -14,6 +14,7 @@ function shuffle(array) {
 // centerOption: "FREE" | "任意の曲" | "ランダム"
 // centerSong: 中央曲（任意の曲の場合のみ設定）
 export function createBingo(selectedSongs, size, centerOption = "FREE", centerSong = null) {
+  if (size % 2 === 0) { centerOption = "なし"; centerSong = null; }
   const total = size * size;
   const bingoData = [];
 
@@ -25,7 +26,7 @@ export function createBingo(selectedSongs, size, centerOption = "FREE", centerSo
   for (let r = 0; r < size; r++) {
     for (let c = 0; c < size; c++) {
       // 中央マス
-      if (r === Math.floor(size / 2) && c === Math.floor(size / 2)) {
+      if (size % 2 === 1 && r === Math.floor(size / 2) && c === Math.floor(size / 2)) {
         if (centerOption === "FREE") {
           bingoData.push({ title: "FREE" });
         } else if (centerOption === "任意の曲" && centerSong) {
@@ -57,9 +58,7 @@ export function renderBingo(bingoData, size, checked = [], onCheckChange = () =>
   const table = document.createElement("table");
   table.classList.add("bingo-table");
 
-  if (size === 3) table.classList.add("bingo-3x3");
-  if (size === 5) table.classList.add("bingo-5x5");
-  if (size === 7) table.classList.add("bingo-7x7");
+  table.classList.add(`bingo-${size}x${size}`);
 
   let index = 0;
   for (let r = 0; r < size; r++) {

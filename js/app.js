@@ -12,6 +12,33 @@ let selectedSongs = [];
 let selectedSongMode = null;
 
 // HTML要素
+// 偶数サイズの追加スタイル（既存CSSを維持）
+const evenSizeStyle = document.createElement("style");
+evenSizeStyle.textContent = `
+#bingoSizeSelector { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; }
+#bingoSizeSelector button { margin:0; white-space:nowrap; }
+.bingo-4x4 td { width:25%; height:25%; }
+.bingo-6x6 td { width:calc(100% / 6); height:calc(100% / 6); }
+.bingo-4x4 .jacket-title { font-size:15px; }
+.bingo-6x6 .jacket-title { font-size:11px; padding:3px; }
+.bingo-4x4 .bingo-check-mark { font-size:clamp(35px,8vw,75px); }
+.bingo-6x6 .bingo-check-mark { font-size:clamp(25px,6vw,55px); }
+@media(max-width:600px) {
+ #bingoSizeSelector button { flex:1 1 0; min-width:0; padding:10px 2px; }
+ .bingo-4x4 .jacket-title { font-size:12px; }
+ .bingo-6x6 .jacket-title { font-size:9px; padding:2px; }
+}`;
+document.head.appendChild(evenSizeStyle);
+// 偶数サイズのボタンを既存HTMLに追加
+for (const size of [4, 6]) {
+  const selector = document.getElementById("bingoSizeSelector");
+  if (!selector.querySelector(`[data-size="${size}"]`)) {
+    const button = document.createElement("button");
+    button.dataset.size = String(size);
+    button.textContent = `${size}×${size}`;
+    selector.insertBefore(button, selector.querySelector(`[data-size="${size + 1}"]`));
+  }
+}
 const sizeButtons = document.querySelectorAll("#bingoSizeSelector button");
 const requiredCountText = document.getElementById("requiredCountText");
 const songList = document.getElementById("songListBody");
@@ -152,8 +179,15 @@ songModeButtons.forEach((btn) => {
       centerOptionSelector.style.pointerEvents = "auto";
       centerOptionSelector.style.opacity = "1";
 
-      step2.style.display = "block";
-      scrollToStep(step2);
+      if (selectedSize % 2 === 0) {
+        selectedCenterOption = "なし";
+        updateSongListState();
+        songSelectStep.style.display = "block";
+        scrollToStep(songSelectStep);
+      } else {
+        step2.style.display = "block";
+        scrollToStep(step2);
+      }
     } else if (selectedSongMode === "random") {
       // 全ランダムの場合
       randomGenerateStep.style.display = "block";
@@ -675,8 +709,8 @@ function getRequiredSongCount() {
 }
 
 function canGenerateManual() {
-  return selectedSongMode === "manual" && [3, 5, 7].includes(selectedSize) &&
-    ["FREE", "任意の曲", "ランダム"].includes(selectedCenterOption) &&
+  return selectedSongMode === "manual" && [3, 4, 5, 6, 7].includes(selectedSize) &&
+    (selectedSize % 2 === 0 ? selectedCenterOption === "なし" : ["FREE", "任意の曲", "ランダム"].includes(selectedCenterOption)) &&
     (selectedCenterOption !== "任意の曲" || !!centerSelectedSong);
 }
 

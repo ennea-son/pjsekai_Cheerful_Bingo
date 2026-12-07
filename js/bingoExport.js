@@ -46,7 +46,7 @@ export async function exportBingoImage(selectedSize, saveBingoBtn, bingoName = "
     // DOMの描画サイズに依存せず、正方形のマスに直接描画する
     const cells = [...bingo.querySelectorAll(".bingo-table td")];
     const size = Number(selectedSize);
-    if (![3, 5, 7].includes(size) || cells.length !== size * size) {
+    if (![3, 4, 5, 6, 7].includes(size) || cells.length !== size * size) {
       throw new Error("ビンゴカードのサイズが正しくありません。");
     }
     const canvas = document.createElement("canvas");
