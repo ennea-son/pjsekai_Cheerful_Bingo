@@ -2,45 +2,20 @@ import { filterSongs } from "./filter.js";
 import { createBingo } from "./bingo.js";
 import { createBingoManager } from "./bingoManager.js";
 import { exportBingoImage } from "./bingoExport.js";
+import { syncCreationUI, setupWorkflowNavigation, decorateUnitCell, showResultCount } from "./uiState.js";
 
 let selectedSize = null;
 let selectedCenterOption = null;
 let centerSelectedSong = null;
 let allSongs = [];
-let requiredCount = 0;
 let selectedSongs = [];
 let selectedSongMode = null;
+let activeBingoSize = null;
+let songsReady = false;
+let generatedForCurrentFlow = false;
 
 // HTML要素
-// 偶数サイズの追加スタイル（既存CSSを維持）
-const evenSizeStyle = document.createElement("style");
-evenSizeStyle.textContent = `
-#bingoSizeSelector { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; }
-#bingoSizeSelector button { margin:0; white-space:nowrap; }
-.bingo-4x4 td { width:25%; height:25%; }
-.bingo-6x6 td { width:calc(100% / 6); height:calc(100% / 6); }
-.bingo-4x4 .jacket-title { font-size:15px; }
-.bingo-6x6 .jacket-title { font-size:11px; padding:3px; }
-.bingo-4x4 .bingo-check-mark { font-size:clamp(35px,8vw,75px); }
-.bingo-6x6 .bingo-check-mark { font-size:clamp(25px,6vw,55px); }
-@media(max-width:600px) {
- #bingoSizeSelector button { flex:1 1 0; min-width:0; padding:10px 2px; }
- .bingo-4x4 .jacket-title { font-size:12px; }
- .bingo-6x6 .jacket-title { font-size:9px; padding:2px; }
-}`;
-document.head.appendChild(evenSizeStyle);
-// 偶数サイズのボタンを既存HTMLに追加
-for (const size of [4, 6]) {
-  const selector = document.getElementById("bingoSizeSelector");
-  if (!selector.querySelector(`[data-size="${size}"]`)) {
-    const button = document.createElement("button");
-    button.dataset.size = String(size);
-    button.textContent = `${size}×${size}`;
-    selector.insertBefore(button, selector.querySelector(`[data-size="${size + 1}"]`));
-  }
-}
 const sizeButtons = document.querySelectorAll("#bingoSizeSelector button");
-const requiredCountText = document.getElementById("requiredCountText");
 const songList = document.getElementById("songListBody");
 const selectAllSongs = document.getElementById("selectAllSongs");
 const deselectAllSongs = document.getElementById("deselectAllSongs");
@@ -75,8 +50,9 @@ const saveBingoBtn = document.getElementById("saveBingoBtn");
 // 指定した要素までスムーズにスクロール
 function scrollToStep(element) {
   requestAnimationFrame(() => {
-    element.scrollIntoView({
-      behavior: "smooth",
+    const target = element === bingoContainer ? document.getElementById("resultPanel") : element;
+    target.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
       block: "start",
     });
   });
@@ -84,15 +60,31 @@ function scrollToStep(element) {
 
 // JSONから曲データを読み込む
 async function loadSongs() {
-  const response = await fetch("music_auto.json");
-  allSongs = await response.json();
+  try {
+    const response = await fetch("music_auto.json", { cache: "no-cache" });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const data = await response.json();
+    if (!Array.isArray(data) || !data.length || !data.every(song => song && song.id != null && typeof song.title === "string")) throw new Error("Invalid song list");
+    allSongs = data;
+    songsReady = true;
+  } catch (error) {
+    console.error("楽曲データの読み込みに失敗しました", error);
+    document.getElementById("dataError").hidden = false;
+    document.getElementById("heroSongCount").textContent = "楽曲データの読み込みに失敗しました";
+  }
 
   renderSongList();
   populateUnitSelect();
   populateMvTypeSelect();
   populateSongTypeSelect();
+  if (selectedCenterOption === "任意の曲") {
+    populateCenterUnitSelect();
+    populateCenterMvTypeSelect();
+    populateCenterSongTypeSelect();
+    renderCenterSongList();
+  }
   renderSavedBingoList();
-  restoreLastBingo();
+  if (!selectedSize) restoreLastBingo();
   updateGenerateButton();
 
   // 曲データ読み込み後、全ランダム生成ボタンの状態を更新
@@ -108,10 +100,13 @@ async function loadSongs() {
 
 sizeButtons.forEach((btn) => {
   btn.addEventListener("click", () => {
+    if (selectedSize === Number(btn.dataset.size)) return;
     // ボタン表示更新
     sizeButtons.forEach((b) => b.classList.remove("selected"));
     btn.classList.add("selected");
 
+    generatedForCurrentFlow = false;
+    deselectAllSongs.checked = false;
     // サイズ決定
     selectedSize = Number(btn.dataset.size);
 
@@ -152,6 +147,9 @@ sizeButtons.forEach((btn) => {
 
 songModeButtons.forEach((btn) => {
   btn.addEventListener("click", () => {
+    if (selectedSongMode === btn.dataset.mode) return;
+    generatedForCurrentFlow = false;
+    deselectAllSongs.checked = false;
     selectedSongMode = btn.dataset.mode;
 
     // ボタンの選択状態を更新
@@ -209,6 +207,9 @@ songModeButtons.forEach((btn) => {
 
 centerOptionButtons.forEach((btn) => {
   btn.addEventListener("click", () => {
+    if (selectedCenterOption === btn.dataset.option) return;
+    generatedForCurrentFlow = false;
+    deselectAllSongs.checked = false;
     // ボタンの選択状態を更新
     centerOptionButtons.forEach((b) => b.classList.remove("selected"));
     btn.classList.add("selected");
@@ -282,7 +283,7 @@ function updateSongListState() {
 
 // ユニットのプルダウンを作る
 function populateCenterUnitSelect() {
-  const centerUnitOrder = ["VIRTUAL SINGER", "Leo/need", "MORE MORE JUMP!", "Vivid BAD SQUAD", "ワンダーランズ×ショウタイム", "25時、ナイトコードで。", "その他"];
+  const centerUnitOrder = ["VirtualSinger", "VIRTUAL SINGER", "バチャシン", "Leo/need", "MORE MORE JUMP!", "Vivid BAD SQUAD", "ワンダーランズ×ショウタイム", "25時、ナイトコードで。", "その他"];
   const centerUnits = [...new Set(allSongs.map((song) => song.unit))].sort((a, b) => centerUnitOrder.indexOf(a) - centerUnitOrder.indexOf(b));
 
   centerUnitSelect.length = 1;
@@ -338,6 +339,7 @@ export function renderCenterSongList() {
 
   filteredSongs.forEach((song) => {
     const tr = document.createElement("tr");
+    tr.dataset.songId = String(song.id);
 
     // 曲名セル
     const titleTd = document.createElement("td");
@@ -345,12 +347,13 @@ export function renderCenterSongList() {
 
     // ユニットセル
     const unitTd = document.createElement("td");
-    unitTd.textContent = song.unit;
+    decorateUnitCell(unitTd, song.unit);
 
     // チェックボックスセル（1つだけ選択可）
     const checkboxTd = document.createElement("td");
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
+    checkbox.setAttribute("aria-label", song.title + " を選択");
 
     // すでに選ばれている曲ならチェック済み
     checkbox.checked = centerSelectedSong && centerSelectedSong.id === song.id;
@@ -359,6 +362,7 @@ export function renderCenterSongList() {
     if (checkbox.checked) tr.classList.add("selected-row");
 
     checkbox.addEventListener("change", () => {
+      generatedForCurrentFlow = false;
       // 1つしか選べないので、他のチェックは全て外す
       if (checkbox.checked) {
         const previousCenter = centerSelectedSong; // 以前の中央曲を保存
@@ -422,6 +426,7 @@ export function renderCenterSongList() {
 
     centerSongListBody.appendChild(tr);
   });
+  showResultCount(tbody, filteredSongs.length, "centerResultCount");
 }
 
 // 他の中央曲チェックを外す
@@ -429,12 +434,7 @@ function clearOtherCenterSelections(id) {
   const rows = centerSongListBody.querySelectorAll("tr");
   rows.forEach((tr) => {
     const checkbox = tr.querySelector("input[type='checkbox']");
-    const title = tr.children[1].textContent;
-    const unit = tr.children[2].textContent;
-
-    const song = allSongs.find((s) => s.title === title && s.unit === unit);
-
-    if (song && song.id !== id) {
+    if (checkbox && tr.dataset.songId !== String(id)) {
       checkbox.checked = false;
       tr.classList.remove("selected-row");
     }
@@ -446,6 +446,7 @@ function updateCenterSongRowHighlights() {
   const rows = document.querySelectorAll("#centerSongListBody tr");
   rows.forEach((row) => {
     const checkbox = row.querySelector("input[type='checkbox']");
+    if (!checkbox) return;
     if (checkbox.checked) row.classList.add("selected-row");
     else row.classList.remove("selected-row");
   });
@@ -462,7 +463,7 @@ centerSongTypeSelect.addEventListener("change", renderCenterSongList);
 
 // ユニットのプルダウンを作る
 function populateUnitSelect() {
-  const unitOrder = ["VIRTUAL SINGER", "Leo/need", "MORE MORE JUMP!", "Vivid BAD SQUAD", "ワンダーランズ×ショウタイム", "25時、ナイトコードで。", "その他"];
+  const unitOrder = ["VirtualSinger", "VIRTUAL SINGER", "バチャシン", "Leo/need", "MORE MORE JUMP!", "Vivid BAD SQUAD", "ワンダーランズ×ショウタイム", "25時、ナイトコードで。", "その他"];
   const units = [...new Set(allSongs.map((song) => song.unit))].sort((a, b) => unitOrder.indexOf(a) - unitOrder.indexOf(b));
 
   units.forEach((unit) => {
@@ -516,6 +517,7 @@ function renderSongList() {
 
   filteredSongs.forEach((song) => {
     const tr = document.createElement("tr");
+    tr.dataset.songId = String(song.id);
 
     // 曲名セル
     const titleTd = document.createElement("td");
@@ -523,12 +525,13 @@ function renderSongList() {
 
     // ユニットセル
     const unitTd = document.createElement("td");
-    unitTd.textContent = song.unit;
+    decorateUnitCell(unitTd, song.unit);
 
     // チェックボックスセル
     const checkboxTd = document.createElement("td");
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
+    checkbox.setAttribute("aria-label", song.title + " を選択");
 
     // すでに選択済みか
     checkbox.checked = selectedSongs.some((s) => s.id === song.id);
@@ -572,6 +575,7 @@ function renderSongList() {
     songList.appendChild(tr);
   });
 
+  showResultCount(songList, filteredSongs.length, "songResultCount");
   // 表示中の曲に合わせてチェック状態を更新
   updateBulkSelectCheckboxes();
 }
@@ -591,6 +595,8 @@ function getVisibleSongs() {
 // 全選択・全解除のチェック状態を更新
 function updateBulkSelectCheckboxes() {
   const visibleSongs = getVisibleSongs();
+  selectAllSongs.disabled = !visibleSongs.length;
+  deselectAllSongs.disabled = !visibleSongs.length;
 
   const selectedIds = new Set(selectedSongs.map((song) => song.id));
 
@@ -612,6 +618,7 @@ selectAllSongs.addEventListener("change", () => {
     return;
   }
 
+  generatedForCurrentFlow = false;
   const visibleSongs = getVisibleSongs();
   const selectedIds = new Set(selectedSongs.map((song) => song.id));
 
@@ -640,6 +647,7 @@ deselectAllSongs.addEventListener("change", () => {
     return;
   }
 
+  generatedForCurrentFlow = false;
   const visibleIds = new Set(getVisibleSongs().map((song) => song.id));
 
   selectedSongs = selectedSongs.filter((song) => !visibleIds.has(song.id));
@@ -656,6 +664,7 @@ deselectAllSongs.addEventListener("change", () => {
 
 // 選択した曲を削除
 function removeSong(id) {
+  generatedForCurrentFlow = false;
   selectedSongs = selectedSongs.filter((song) => song.id !== id);
   renderSelectedSongs();
   updateSelectedCount();
@@ -665,6 +674,7 @@ function removeSong(id) {
 // 選択した曲を追加
 function addSong(song) {
   if (selectedSongs.find((s) => s.id === song.id)) return; // 重複防止
+  generatedForCurrentFlow = false;
   selectedSongs.push(song);
   renderSelectedSongs();
   updateSelectedCount();
@@ -673,10 +683,36 @@ function addSong(song) {
 
 // 選択曲リストを表示
 function renderSelectedSongs() {
-  selectedList.innerHTML = "";
-  selectedSongs.forEach((song) => {
+  selectedList.replaceChildren();
+  if (!selectedSongs.length) {
     const li = document.createElement("li");
-    li.textContent = `${song.title}`;
+    li.className = "selected-empty";
+    li.textContent = "まだ曲が選択されていません";
+    selectedList.appendChild(li);
+    return;
+  }
+  const ordered = [...selectedSongs].sort((a,b) => Number(b.id === centerSelectedSong?.id) - Number(a.id === centerSelectedSong?.id));
+  ordered.forEach((song) => {
+    const li = document.createElement("li");
+    const title = document.createElement("span");
+    title.textContent = song.title;
+    li.append(title);
+    if (song.id === centerSelectedSong?.id) {
+      li.className = "center-song-chip";
+      title.textContent = "中央｜" + song.title;
+    } else {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "remove-song";
+      remove.textContent = "×";
+      remove.setAttribute("aria-label", song.title + " の選択を解除");
+      remove.addEventListener("click", () => {
+        removeSong(song.id);
+        deselectAllSongs.checked = false;
+        renderSongList();
+      });
+      li.append(remove);
+    }
     selectedList.appendChild(li);
   });
 }
@@ -687,11 +723,27 @@ function updateSelectedCount() {
   countSpan.textContent = selectedSongs.length;
 }
 
-// イベント
-searchInput.addEventListener("input", renderSongList);
-unitSelect.addEventListener("change", renderSongList);
-mvTypeSelect.addEventListener("change", renderSongList);
-songTypeSelect.addEventListener("change", renderSongList);
+// フィルター操作（選択状態は維持）
+function changeSongFilter() {
+  deselectAllSongs.checked = false;
+  renderSongList();
+  songListContainer.scrollTop = 0;
+}
+searchInput.addEventListener("input", changeSongFilter);
+unitSelect.addEventListener("change", changeSongFilter);
+mvTypeSelect.addEventListener("change", changeSongFilter);
+songTypeSelect.addEventListener("change", changeSongFilter);
+document.getElementById("clearSongFilters").addEventListener("click", () => {
+  for (const field of [searchInput, unitSelect, mvTypeSelect, songTypeSelect]) field.value = "";
+  changeSongFilter();
+  searchInput.focus({preventScroll:true});
+});
+document.getElementById("clearCenterFilters").addEventListener("click", () => {
+  for (const field of [centerSearchInput, centerUnitSelect, centerMvTypeSelect, centerSongTypeSelect]) field.value = "";
+  renderCenterSongList();
+  document.getElementById("centerSongListContainer").scrollTop = 0;
+  centerSearchInput.focus({preventScroll:true});
+});
 
 // 初期読み込み
 window.addEventListener("DOMContentLoaded", loadSongs);
@@ -714,8 +766,14 @@ function canGenerateManual() {
     (selectedCenterOption !== "任意の曲" || !!centerSelectedSong);
 }
 
+function syncAppUi() {
+  syncCreationUI({ size: selectedSize, mode: selectedSongMode, center: selectedCenterOption,
+    centerSong: centerSelectedSong, selected: selectedSongs, allSongs, ready: songsReady,
+    generated: generatedForCurrentFlow });
+}
 function updateGenerateButton() {
   generateBtn.disabled = !canGenerateManual() || !allSongs.length;
+  syncAppUi();
 }
 
 // 選択済みの曲を除外し、IDの重複も除去
@@ -738,26 +796,24 @@ function chooseRandomScope(missing, chosenCount, required, allCount, filteredCou
   return new Promise(resolve => {
     const dialog = document.createElement("dialog");
     dialog.setAttribute("aria-labelledby", "partialRandomTitle");
-    dialog.style.cssText = "box-sizing:border-box;width:min(92vw,460px);max-height:85vh;overflow:auto;border:1px solid #aaa;border-radius:12px;padding:20px;color:#222;background:#fff;text-align:left;";
-    const style = document.createElement("style");
-    style.textContent = "#partialRandomDialog::backdrop{background:rgba(0,0,0,.5)} #partialRandomDialog button{min-height:44px;padding:10px 14px;border:1px solid #aaa;border-radius:6px;font-size:16px;cursor:pointer} #partialRandomDialog button:disabled{opacity:.45;cursor:default} #partialRandomDialog label{display:flex;align-items:flex-start;gap:10px;padding:12px 0;cursor:pointer} #partialRandomDialog input{width:20px;height:20px;flex-shrink:0;margin:2px 0} #partialRandomDialog p{line-height:1.5;margin:8px 0} ";
     dialog.id = "partialRandomDialog";
     dialog.innerHTML = `
-      <h2 id="partialRandomTitle" style="font-size:20px;margin:0 0 12px">選択曲数が不足しています</h2>
-      <p>現在の選択曲数：${chosenCount} / ${required}曲</p>
-      <p>不足している <strong>${missing}曲</strong> をランダムで補いますか？</p>
-      <fieldset style="border:1px solid #ccc;border-radius:6px;margin:16px 0;padding:8px 12px;min-width:0">
-        <legend>ランダム選曲の対象</legend>
-        <label><input type="radio" name="partialScope" value="all" ${allCount >= missing ? "checked" : "disabled"}><span><strong>すべての楽曲から選ぶ</strong><br><small>未選択の候補：${allCount}曲</small></span></label>
-        <label><input type="radio" name="partialScope" value="filtered" ${filteredCount < missing ? "disabled" : ""}><span><strong>現在の絞り込み条件から選ぶ</strong><br><small>未選択の候補：${filteredCount}曲</small></span></label>
-        ${filteredCount < missing ? `<p style="color:#b42318;font-size:13px">絞り込み条件に合う未選択の楽曲が不足しています。（${filteredCount} / ${missing}曲）</p>` : ""}
-        ${allCount < missing ? '<p style="color:#b42318">全楽曲からも必要数を確保できません。</p>' : ""}
-      </fieldset>
-      <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
-        <button type="button" data-cancel>キャンセル</button>
-        <button type="button" data-generate style="background:#4caf50;color:white;border-color:#4caf50" ${allCount < missing ? "disabled" : ""}>ビンゴを生成</button>
+      <div class="dialog-content">
+        <h2 id="partialRandomTitle">不足分をランダムで補う</h2>
+        <p>選んだ曲をそのまま使用し、残りをランダムで追加します。</p>
+        <div class="dialog-deficit">選択済み <strong>${chosenCount} / ${required}曲</strong>　不足 <strong>${missing}曲</strong></div>
+        <fieldset class="scope-options">
+          <legend>ランダム選曲の対象</legend>
+          <label><input type="radio" name="partialScope" value="all" ${allCount >= missing ? "checked" : "disabled"}><span><strong>すべての楽曲から選ぶ</strong><br><small>未選択の候補：${allCount}曲</small></span></label>
+          <label><input type="radio" name="partialScope" value="filtered" ${filteredCount < missing ? "disabled" : ""}><span><strong>現在の絞り込み条件から選ぶ</strong><br><small>未選択の候補：${filteredCount}曲</small></span></label>
+          ${filteredCount < missing ? `<p class="scope-note">絞り込み条件に合う未選択の楽曲が不足しています。（${filteredCount} / ${missing}曲）</p>` : ""}
+          ${allCount < missing ? '<p class="scope-note">全楽曲からも必要数を確保できません。</p>' : ""}
+        </fieldset>
+        <div class="dialog-actions">
+          <button type="button" class="secondary-button" data-cancel>キャンセル</button>
+          <button type="button" class="primary-button" data-generate ${allCount < missing ? "disabled" : ""}>ビンゴを生成</button>
+        </div>
       </div>`;
-    dialog.append(style);
     document.body.append(dialog);
     let result = null;
     dialog.addEventListener("close", () => {
@@ -801,6 +857,8 @@ generateBtn.addEventListener("click", async () => {
     if (!confirmNewBingoGeneration()) return;
     const bingoData = createBingo(songs, size, centerOption, centerSong);
     saveNewBingoAndShow(bingoData, size);
+    generatedForCurrentFlow = true;
+    syncAppUi();
     saveBingoArea.style.display = "block";
     scrollToStep(bingoContainer);
   } finally {
@@ -844,6 +902,8 @@ randomGenerateBtn.addEventListener("click", () => {
   const bingoData = createBingo(randomSongs, selectedSize, "ランダム", null);
 
   saveNewBingoAndShow(bingoData, selectedSize);
+  generatedForCurrentFlow = true;
+  syncAppUi();
 
   // 保存ボタンを表示
   saveBingoArea.style.display = "block";
@@ -864,35 +924,34 @@ const { getActiveBingoName, confirmNewBingoGeneration, saveNewBingoAndShow, rend
   saveBingoArea,
   scrollToStep,
   setSelectedSize: (size) => {
-    selectedSize = size;
+    activeBingoSize = size;
+  },
+  onActiveChange: (hasCard) => {
+    if (!hasCard) {
+      generatedForCurrentFlow = false;
+      syncAppUi();
+    }
   },
 });
 
-saveBingoBtn.addEventListener("click", () => exportBingoImage(selectedSize, saveBingoBtn, getActiveBingoName()));
+saveBingoBtn.addEventListener("click", () => exportBingoImage(activeBingoSize, saveBingoBtn, getActiveBingoName()));
+document.getElementById("newCardBtn").addEventListener("click", () => {
+  selectedSize = null;
+  selectedSongMode = null;
+  selectedCenterOption = null;
+  centerSelectedSong = null;
+  selectedSongs = [];
+  generatedForCurrentFlow = false;
+  for (const button of [...sizeButtons, ...songModeButtons, ...centerOptionButtons]) button.classList.remove("selected");
+  for (const step of [songModeStep, step2, centerSongSelector, songSelectStep, randomGenerateStep]) step.style.display = "none";
+  deselectAllSongs.checked = false;
+  clearActiveBingo();
+  renderSelectedSongs();
+  renderSongList();
+  updateGenerateButton();
+  scrollToStep(document.getElementById("step1"));
+});
+setupWorkflowNavigation(scrollToStep);
+renderSelectedSongs();
+syncAppUi();
 
-/* music.json 読み込み
-document.addEventListener("DOMContentLoaded", async () => {
-  allSongs = await fetch("music.json").then((r) => r.json());
-
-  console.log(`曲データ ${allSongs.length} 曲読み込み完了`);
-
-  const musicList = document.getElementById("musiclist");
-
-  allSongs.forEach((element) => {
-    const li = document.createElement("li");
-    li.textContent = `${element.id} ${element.title} ${element.unit}`;
-    musicList.appendChild(li);
-  });
-
-  document.getElementById("search").textContent = allSongs.message;
-});*/
-
-//music_auto.jsonのデータを更新する
-//ジャケ絵か曲名かを選択できるようにする
-//データを保持してチェックマークをつけられるようにする
-//画像をダウンロードできるようにする
-//曲の全選択・全解除
-//ユニットでの全選択・全解除
-//曲のみの場合はユニット色の枠をつける
-//端末によるレスポンシブ（スマホ）
-//一定の幅以下はサイトごと縮小

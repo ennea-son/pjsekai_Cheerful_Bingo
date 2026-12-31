@@ -1,187 +1,195 @@
 <!DOCTYPE html>
 <html lang="ja">
-
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>【プロセカ】チアフルビンゴ作成ツール</title>
-  <!-- <script type="module" src="filter.js"></script> -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#152e3b">
+  <meta name="description" content="プロセカの楽曲でオリジナルビンゴカードを作成。選曲、チェック、画像保存に対応した非公式ファンツール。">
+  <title>Cheerful Bingo | プロセカビンゴ作成ツール</title>
+  <link rel="stylesheet" href="./css/app-ui.css">
   <script type="module" src="./js/app.js"></script>
-  <link rel="stylesheet" href="./css/base.css">
-  <link rel="stylesheet" href="./css/selection.css">
-  <link rel="stylesheet" href="./css/bingo.css">
-  <link rel="stylesheet" href="./css/bingoCheck.css">
-  <link rel="stylesheet" href="./css/mobile.css">
 </head>
-
 <body>
-  <div id="main">
-    <h1 class="title">プロセカビンゴ作成ツール</h1>
-    <div>
-      プロセカのチアフルイベントやおまかせ周回などで使用できるビンゴを作成できるサイトです。
+  <header class="site-header">
+    <div class="header-inner">
+      <a href="#top" class="brand" aria-label="Cheerful Bingo トップ">
+        <span class="brand-grid" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <span>Cheerful<span class="brand-accent"> Bingo</span><small>プロセカ楽曲ビンゴ</small></span>
+      </a>
+      <nav aria-label="メインメニュー">
+        <a href="#step1" class="nav-create">カード作成</a>
+        <a href="#savedBingoSection">保存履歴 <span id="navSavedCount">0</span></a>
+      </nav>
     </div>
+  </header>
 
-    <!-- STEP 1：ビンゴサイズ選択 -->
-    <div id="step1">
-      <h1>ビンゴカードの大きさを選択</h1>
-      <div id="bingoSizeSelector">
-        <button data-size="3">3×3</button>
-        <button data-size="5">5×5</button>
-        <button data-size="7">7×7</button>
+  <main id="main">
+    <section id="top" class="hero">
+      <div class="hero-content">
+        <div class="hero-kicker"><span class="live-dot"></span><span id="heroSongCount">楽曲データを読み込み中</span></div>
+        <h1>好きな曲で、<br class="hero-break">ビンゴをつくろう。</h1>
+        <p>チアフルイベントやおまかせ周回を、<br class="desktop-break">自分だけのビンゴカードでもっと楽しく。</p>
+        <a class="hero-link" href="#step1">カードを作成する <span aria-hidden="true">→</span></a>
       </div>
-    </div>
-
-    <!-- 
-    <p id="requiredCountText">ビンゴサイズを選択してください。</p> 
-    -->
-
-    <!-- STEP 2：曲の選び方を選択 -->
-    <div id="songModeStep" style="display:none;">
-      <h1>曲の選び方を選択</h1>
-      <div id="songModeSelector">
-        <button data-mode="manual">自分で選ぶ</button>
-        <button data-mode="random">全ランダム</button>
-      </div>
-    </div>
-
-    <!-- STEP 3：中央マス選択（自分で選ぶ場合のみ） -->
-    <div id="step2">
-      <div>
-        <h1>中央のマスのタイプを選択</h1>
-        <div id="centerOptionSelector">
-          <button class="center-btn" data-option="FREE">FREE</button>
-          <button class="center-btn" data-option="任意の曲">自分で選ぶ</button>
-          <button class="center-btn" data-option="ランダム">ランダム</button>
+      <div class="hero-art" aria-hidden="true">
+        <div class="art-orbit"></div>
+        <div class="art-card">
+          <div class="art-card-title"><span>CHEERFUL</span><b>BINGO</b><span class="art-star">✦</span></div>
+          <div class="art-grid">
+            <i class="art-tile art-a">♪</i><i class="art-tile art-b"></i><i class="art-tile art-c">✧</i>
+            <i class="art-tile art-d"></i><i class="art-tile art-e">FREE</i><i class="art-tile art-f">♫</i>
+            <i class="art-tile art-g">✓</i><i class="art-tile art-h"></i><i class="art-tile art-i">♪</i>
+          </div>
         </div>
-        <!-- 
-      <select id="centerSongSelect" style="display:none;">
-        <option value="">曲を選択してください</option>
-      </select>
-      -->
       </div>
+    </section>
+
+    <div id="dataError" class="error-banner" hidden role="alert">
+      <div><strong>楽曲データを読み込めませんでした。</strong><p>通信環境と music_auto.json をご確認ください。</p></div>
+      <button type="button" onclick="location.reload()">再読み込み</button>
     </div>
 
-    <!-- STEP 4：中央の曲選択（任意の曲を選んだ場合のみ） -->
-    <div id="centerSongSelector" style="display:none; margin-top: 12px;">
-      <h1>中央に配置する曲を選択</h1>
+    <div class="workspace">
+      <div class="creation-flow">
+        <section id="step1" class="step-card">
+          <div class="step-heading">
+            <span class="step-index">1</span>
+            <div><h2>カードのサイズを選択</h2><p>作りたいビンゴの大きさを選びましょう。</p></div>
+            <span class="step-state" id="sizeState"></span>
+          </div>
+          <div id="bingoSizeSelector" class="size-choices" aria-label="ビンゴカードのサイズ">
+            <button type="button" data-size="3" aria-pressed="false"><span class="size-visual odd" style="--n:3"></span><strong>3×3</strong><small>9マス</small></button>
+            <button type="button" data-size="4" aria-pressed="false"><span class="size-visual" style="--n:4"></span><strong>4×4</strong><small>16マス</small></button>
+            <button type="button" data-size="5" aria-pressed="false"><span class="size-visual odd" style="--n:5"></span><strong>5×5</strong><small>25マス</small></button>
+            <button type="button" data-size="6" aria-pressed="false"><span class="size-visual" style="--n:6"></span><strong>6×6</strong><small>36マス</small></button>
+            <button type="button" data-size="7" aria-pressed="false"><span class="size-visual odd" style="--n:7"></span><strong>7×7</strong><small>49マス</small></button>
+          </div>
+          <p class="inline-tip"><span aria-hidden="true">ⓘ</span> 4×4・6×6は中央マスの設定がありません。</p>
+        </section>
 
-      <input type="text" id="centerSearchInput" placeholder="曲名で検索">
-      <select id="centerUnitSelect">
-        <option value="">すべてのユニット</option>
-      </select>
+        <section id="songModeStep" class="step-card" style="display:none">
+          <div class="step-heading"><span class="step-index">2</span><div><h2>曲の選び方</h2><p>好きな曲を選ぶか、おまかせで作成できます。</p></div><span class="step-state" id="modeState"></span></div>
+          <div id="songModeSelector" class="mode-choices" aria-label="曲の選び方">
+            <button type="button" data-mode="manual" aria-pressed="false"><span class="choice-symbol" aria-hidden="true">♪</span><span><strong>自分で選ぶ</strong><small>曲名やユニットから好きな曲を選択</small></span><span class="choice-check" aria-hidden="true"></span></button>
+            <button type="button" data-mode="random" aria-pressed="false"><span class="choice-symbol shuffle-symbol" aria-hidden="true">⤨</span><span><strong>全ランダム</strong><small>全楽曲から自動で選曲</small></span><span class="choice-check" aria-hidden="true"></span></button>
+          </div>
+        </section>
 
-      <select id="centerMvTypeSelect">
-        <option value="">すべてのMVタイプ</option>
-      </select>
+        <section id="step2" class="step-card" style="display:none">
+          <div class="step-heading"><span class="step-index">3</span><div><h2>中央マスの設定</h2><p>カードの真ん中をどうするか選びましょう。</p></div><span class="step-state" id="centerState"></span></div>
+          <div id="centerOptionSelector" class="center-choices" aria-label="中央マスの種類">
+            <button type="button" class="center-btn" data-option="FREE" aria-pressed="false"><span class="center-symbol" aria-hidden="true">FREE</span><strong>FREE</strong><small>最初からチェック済み</small></button>
+            <button type="button" class="center-btn" data-option="任意の曲" aria-pressed="false"><span class="center-symbol" aria-hidden="true">♪</span><strong>自分で選ぶ</strong><small>好きな曲を中央に</small></button>
+            <button type="button" class="center-btn" data-option="ランダム" aria-pressed="false"><span class="center-symbol" aria-hidden="true">⤨</span><strong>ランダム</strong><small>選択曲から自動配置</small></button>
+          </div>
+        </section>
 
-      <select id="centerSongTypeSelect">
-        <option value="">すべての曲種別</option>
-      </select>
+        <section id="centerSongSelector" class="step-card" style="display:none">
+          <div class="step-heading"><span class="step-index sub-index">♪</span><div><h2>中央の曲を選択</h2><p>中央に固定する1曲を選びます。</p></div></div>
+          <div class="filters">
+            <label class="search-field"><span aria-hidden="true" class="magnifier"></span><input type="search" id="centerSearchInput" placeholder="曲名で検索" aria-label="中央の曲名を検索"></label>
+            <div class="filter-grid">
+              <label>ユニット<select id="centerUnitSelect"><option value="">すべてのユニット</option></select></label>
+              <label>MVタイプ<select id="centerMvTypeSelect"><option value="">すべてのMVタイプ</option></select></label>
+              <label>曲種別<select id="centerSongTypeSelect"><option value="">すべての曲種別</option></select></label>
+            </div>
+          </div>
+          <div class="list-toolbar"><span id="centerResultCount" aria-live="polite">0曲</span><button class="text-button" type="button" id="clearCenterFilters">絞り込みをリセット</button></div>
+          <div id="centerSongListContainer" class="song-table-scroll" tabindex="0" aria-label="中央の曲一覧">
+            <table id="centerSongList" class="song-table"><colgroup><col class="col-check"><col class="col-title"><col class="col-unit"></colgroup><thead><tr><th scope="col">選択</th><th scope="col">曲名</th><th scope="col">ユニット</th></tr></thead><tbody id="centerSongListBody"></tbody></table>
+          </div>
+          <p id="centerSelectedDisplay" class="center-indicator" aria-live="polite">中央の曲が未選択です。</p>
+        </section>
 
-      <div id="centerSongListContainer">
-        <table id="centerSongList">
-          <thead>
-            <tr>
-              <th>選択</th>
-              <th>曲名</th>
-              <th>ユニット</th>
-            </tr>
-          </thead>
-          <tbody id="centerSongListBody"></tbody>
-        </table>
+        <section id="songSelectStep" class="step-card" style="display:none">
+          <div class="step-heading"><span class="step-index" id="songStepIndex">4</span><div><h2>ビンゴ用の曲を選択</h2><p>曲をタップして選択。不足分はランダムで補えます。</p></div></div>
+          <div class="selection-progress" aria-live="polite">
+            <div class="selection-progress-top"><div><span class="progress-label">選択した曲</span><div class="progress-number"><strong id="selectedCount">0</strong><span> / <span id="requiredCount">0</span> 曲</span></div></div><span id="selectionStatus" class="status-pill">選択中</span></div>
+            <progress id="songProgress" value="0" max="1" aria-label="必要曲数に対する進捗"></progress>
+            <p id="requiredCountText">カードのサイズを選択してください。</p>
+          </div>
+          <div class="filters">
+            <label class="search-field"><span aria-hidden="true" class="magnifier"></span><input type="search" id="searchInput" placeholder="曲名で検索" aria-label="ビンゴ用の曲名を検索"></label>
+            <div class="filter-grid">
+              <label>ユニット<select id="unitSelect"><option value="">すべてのユニット</option></select></label>
+              <label>MVタイプ<select id="mvTypeSelect"><option value="">すべてのMVタイプ</option></select></label>
+              <label>曲種別<select id="songTypeSelect"><option value="">すべての曲種別</option></select></label>
+            </div>
+          </div>
+          <div class="list-toolbar"><span id="songResultCount" aria-live="polite">0曲</span><button class="text-button" type="button" id="clearSongFilters">絞り込みをリセット</button></div>
+          <div id="songListContainer" class="song-table-scroll" tabindex="0" aria-label="ビンゴ用の曲一覧">
+            <table id="songList" class="song-table">
+              <colgroup><col class="col-check"><col class="col-title"><col class="col-unit"></colgroup>
+              <thead>
+                <tr><th scope="col">選択</th><th scope="col">曲名</th><th scope="col">ユニット</th></tr>
+                <tr class="bulk-row"><th colspan="3"><div class="header-controls">
+                  <label><input type="checkbox" id="selectAllSongs">全選択</label>
+                  <label><input type="checkbox" id="deselectAllSongs">全解除</label>
+                  <span class="bulk-scope">表示中の曲のみ</span>
+                </div></th></tr>
+              </thead>
+              <tbody id="songListBody"></tbody>
+            </table>
+          </div>
+          <details class="selected-songs-details">
+            <summary class="selected-songs-summary">選択した曲の一覧 <span id="selectedListCount">0曲</span></summary>
+            <div class="selected-songs-scroll"><ul id="selectedSongs"></ul></div>
+          </details>
+          <div class="generate-actions">
+            <p id="generateHint">選曲後、ビンゴを生成できます。</p>
+            <button type="button" id="generateBingoBtn" class="primary-button" disabled>ビンゴを生成</button>
+          </div>
+        </section>
+
+        <section id="randomGenerateStep" class="step-card" style="display:none">
+          <div class="step-heading"><span class="step-index">3</span><div><h2>全ランダムで作成</h2><p>中央も含め、すべてのマスをランダムで選曲します。</p></div></div>
+          <div class="random-summary"><span class="random-symbol" aria-hidden="true">⤨</span><div><strong id="randomRequiredCount">0曲</strong><p>すべての楽曲から重複なしで抽選</p></div></div>
+          <button type="button" id="randomGenerateBtn" class="primary-button" disabled>全ランダムで生成</button>
+        </section>
       </div>
 
-      <p id="centerSelectedDisplay"></p>
-    </div>
-
-
-    <!-- STEP 5：ビンゴカード用の曲選択 -->
-    <div id="songSelectStep">
-      <h1>ビンゴカード用の曲を選択</h1>
-
-      <div>
-        <input type="text" id="searchInput" placeholder="曲名で検索">
-        <select id="unitSelect">
-          <option value="">すべてのユニット</option>
-        </select>
-
-        <select id="mvTypeSelect">
-          <option value="">すべてのMVタイプ</option>
-        </select>
-
-        <select id="songTypeSelect">
-          <option value="">すべての曲種別</option>
-        </select>
-      </div>
-
-      <div id="songListContainer">
-        <table id="songList">
-          <thead>
-            <tr>
-              <th>
-                <div class="header-title">選択</div>
-                <div class="header-controls">
-                  <label>
-                    <input type="checkbox" id="selectAllSongs">
-                    全選択
-                  </label>
-                  <label>
-                    <input type="checkbox" id="deselectAllSongs">
-                    全解除
-                  </label>
-                </div>
-              </th>
-
-              <th>
-                <div class="header-title">曲名</div>
-                <div class="header-controls-empty"></div>
-              </th>
-
-              <th>
-                <div class="header-title">ユニット</div>
-                <div class="header-controls-empty"></div>
-              </th>
-            </tr>
-          </thead>
-          <tbody id="songListBody"></tbody>
-        </table>
-      </div>
-
-      <!-- 選択曲リスト表示 -->
-      <h1>選択した曲（<span id="selectedCount">0</span> 曲）</h1>
-
-      <details class="selected-songs-details">
-        <summary class="selected-songs-summary">
-          <span>選択した曲の一覧を表示</span>
-        </summary>
-
-        <div class="selected-songs-scroll">
-          <ul id="selectedSongs"></ul>
+      <aside class="workflow-card" aria-label="作成状況">
+        <h2>作成状況</h2>
+        <ol id="workflow">
+          <li data-stage="size"><button type="button" data-target="step1"><span class="workflow-dot">1</span><span><b>サイズ</b><small>カードの大きさ</small></span><span class="workflow-status"></span></button></li>
+          <li data-stage="mode"><button type="button" data-target="songModeStep" disabled><span class="workflow-dot">2</span><span><b>選び方</b><small>自分で選ぶ / ランダム</small></span><span class="workflow-status"></span></button></li>
+          <li data-stage="center"><button type="button" data-target="step2" disabled><span class="workflow-dot">3</span><span><b>中央マス</b><small>奇数サイズの場合</small></span><span class="workflow-status"></span></button></li>
+          <li data-stage="songs"><button type="button" data-target="songSelectStep" disabled><span class="workflow-dot">4</span><span><b>曲選択・生成</b><small>カードを完成させる</small></span><span class="workflow-status"></span></button></li>
+        </ol>
+        <div class="workflow-summary">
+          <dl><div><dt>サイズ</dt><dd id="summarySize">未選択</dd></div><div><dt>選び方</dt><dd id="summaryMode">未選択</dd></div><div><dt>中央マス</dt><dd id="summaryCenter">未選択</dd></div></dl>
+          <p id="nextAction" class="next-action" aria-live="polite">まずはカードサイズを選択してください。</p>
         </div>
-      </details>
-
-      <!-- ビンゴ表示 -->
-      <button id="generateBingoBtn" disabled>ビンゴを生成</button>
-
+      </aside>
     </div>
 
-    <!-- 全ランダム用の生成ボタン -->
-    <div id="randomGenerateStep">
-      <button id="randomGenerateBtn" disabled>全ランダムで生成</button>
-    </div>
+    <section id="resultPanel" class="step-card result-panel" hidden>
+      <div class="result-heading"><div><span class="result-kicker">BINGO CARD</span><h2>ビンゴカード</h2></div><span id="resultSaveStatus" class="status-pill success">自動保存済み</span></div>
+      <div id="bingoNameBar" hidden><h3 id="bingoNameTitle">ビンゴカード</h3><button id="editBingoNameBtn" type="button" class="secondary-button">名前を編集</button></div>
+      <div class="result-progress"><div><strong id="checkedCount">0 / 0 マス</strong><span id="checkedPercent">0%</span></div><progress id="checkedProgress" value="0" max="1" aria-label="ビンゴのチェック進捗"></progress></div>
+      <p class="result-instructions"><span>✓ クリック / タップでチェック</span><span>♪ ホバー / 長押しで曲名を表示</span></p>
+      <div id="bingoContainer"></div>
+      <div id="saveBingoArea" style="display:none">
+        <button id="saveBingoBtn" type="button" class="primary-button">ビンゴ画像を保存</button>
+        <button id="newCardBtn" type="button" class="secondary-button">新しいカードを作成</button>
+      </div>
+    </section>
 
-    <div id="bingoContainer">
-    </div>
-
-    <!-- ビンゴ画像保存ボタン -->
-    <div id="saveBingoArea" style="display: none;">
-      <button id="saveBingoBtn" type="button">
-        ビンゴ画像を保存
-      </button>
-    </div>
-  </div>
-
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <section id="savedBingoSection" class="step-card history-panel">
+      <div class="history-heading"><div><h2>保存済みのビンゴ</h2><p>このブラウザにカードとチェック状況を自動保存します。</p></div><span id="savedBingoCount" class="saved-bingo-count">0 / 10件</span></div>
+      <div class="saved-bingo-toolbar"><p>最大10件まで。上限を超えると古いカードから削除されます。</p><button type="button" id="deleteAllBingosBtn" class="danger-button" disabled>保存履歴をすべて削除</button></div>
+      <div id="savedBingoList"><p class="history-empty">保存済みのビンゴはありません。</p></div>
+    </section>
+    <footer>Cheerful Bingo <span>｜</span> 非公式ファンツール</footer>
+  </main>
+  <dialog id="nameDialog" aria-labelledby="nameDialogTitle">
+    <form method="dialog" class="dialog-content">
+      <h2 id="nameDialogTitle">ビンゴの名前を編集</h2><p>カードに好きな名前を付けましょう。</p>
+      <label class="name-input-label">カード名<input type="text" id="bingoNameInput" placeholder="ビンゴカード" autocomplete="off"></label>
+      <div class="name-input-status"><span>空欄の場合は初期名に戻ります。</span><span id="nameLength">0 / 30</span></div>
+      <p id="nameError" class="form-error" hidden>名前は30文字以内で入力してください。</p>
+      <div class="dialog-actions"><button type="button" id="cancelNameBtn" class="secondary-button">キャンセル</button><button type="submit" id="confirmNameBtn" class="primary-button">保存</button></div>
+    </form>
+  </dialog>
 </body>
-
 </html>

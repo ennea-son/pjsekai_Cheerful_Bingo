@@ -1,255 +1,236 @@
 import { renderBingo } from "./bingo.js";
 import { getSavedBingos, createSavedBingo, updateSavedBingo, deleteSavedBingo, deleteAllSavedBingos, MAX_SAVED_BINGOS, normalizeBingoName, renameSavedBingo } from "./bingoStorage.js";
 
-/* 複数ビンゴの一覧・チェック保存・復元 */
-export function createBingoManager({ bingoContainer, saveBingoArea, scrollToStep, setSelectedSize }) {
+/* カード表示と保存履歴。localStorage の形式・キーは変更しません。 */
+export function createBingoManager({ bingoContainer, saveBingoArea, scrollToStep, setSelectedSize, onActiveChange = () => {} }) {
+  const $ = id => document.getElementById(id);
+  const ACTIVE_ID_KEY = "cheerfulBingo.activeId.v1";
   let activeBingoId = null;
   let activeChecked = [];
   let activeName = "";
+  const resultPanel = $("resultPanel");
+  const nameBar = $("bingoNameBar");
+  const nameTitle = $("bingoNameTitle");
+  const editNameButton = $("editBingoNameBtn");
+  const deleteAllBingosBtn = $("deleteAllBingosBtn");
+  const dialog = $("nameDialog");
+  const nameInput = $("bingoNameInput");
+  const nameError = $("nameError");
+  let editingId = null;
+  let editingUnsaved = false;
 
-  const savedBingoSection = document.createElement("section");
-  savedBingoSection.id = "savedBingoSection";
-  savedBingoSection.innerHTML = `
-    <h3>保存済みのビンゴ</h3>
-
-    <p class="saved-bingo-note">
-      生成したカードとチェック状況はこのブラウザに自動保存されます（最大10件）。
-    </p>
-
-    <div class="saved-bingo-toolbar">
-      <p id="savedBingoCount" class="saved-bingo-count"></p>
-      <button id="deleteAllBingosBtn" type="button">
-        保存履歴をすべて削除
-      </button>
-    </div>
-
-    <div id="savedBingoList"></div>
-  `;
-
-  bingoContainer.parentNode.insertBefore(savedBingoSection, bingoContainer);
-
-  // 名前欄はビンゴ本体の外に置き、PNG描画には含めない
-  const nameBar = document.createElement("div");
-  nameBar.id = "bingoNameBar";
-  nameBar.hidden = true;
-  nameBar.style.cssText = "display:none;margin:16px auto 10px;text-align:center;max-width:700px;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;";
-
-  const nameTitle = document.createElement("h3");
-  nameTitle.style.cssText = "margin:0;max-width:100%;min-width:0;overflow-wrap:anywhere;";
-  const editNameButton = document.createElement("button");
-  editNameButton.type = "button";
-  editNameButton.textContent = "名前を編集";
-  editNameButton.style.cssText = "padding:8px 12px;cursor:pointer;font-size:14px;";
-  nameBar.append(nameTitle, editNameButton);
-  bingoContainer.parentNode.insertBefore(nameBar, bingoContainer);
-
+  function dateLabel(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "日時不明" : date.toLocaleString("ja-JP");
+  }
+  function rememberActiveCard() {
+    try {
+      if (activeBingoId) localStorage.setItem(ACTIVE_ID_KEY, activeBingoId);
+      else localStorage.removeItem(ACTIVE_ID_KEY);
+    } catch (error) { console.warn("表示中カードのIDを保存できませんでした", error); }
+  }
   function showName(name) {
     activeName = normalizeBingoName(name);
     nameTitle.textContent = activeName || "ビンゴカード";
     nameBar.hidden = false;
-    nameBar.style.display = "flex";
   }
-
-  function hideName() {
-    activeName = "";
-    nameBar.hidden = true;
-    nameBar.style.display = "none";
+  function updateNameLength() {
+    const length = Array.from(nameInput.value.trim()).length;
+    $("nameLength").textContent = length + " / 30";
+    nameError.hidden = length <= 30;
+    $("confirmNameBtn").disabled = length > 30;
   }
-
   function editName(id, currentName) {
-    const input = prompt("ビンゴの名前を入力してください（30文字まで）。\n空欄にすると初期名に戻ります。", normalizeBingoName(currentName));
-    if (input === null) return;
-    if (Array.from(input.trim()).length > 30) {
-      alert("名前は30文字以内で入力してください。");
-      return;
-    }
-    const name = normalizeBingoName(input);
-    if (id && !renameSavedBingo(id, name)) return;
-    if (id === activeBingoId) showName(name);
-    renderSavedBingoList();
+    editingId = id;
+    editingUnsaved = id == null && !resultPanel.hidden;
+    nameInput.value = normalizeBingoName(currentName);
+    updateNameLength();
+    dialog.showModal();
+    nameInput.focus();
+    nameInput.select();
   }
-
+  nameInput.addEventListener("input", updateNameLength);
+  $("cancelNameBtn").addEventListener("click", () => dialog.close());
+  dialog.querySelector("form").addEventListener("submit", event => {
+    event.preventDefault();
+    if (Array.from(nameInput.value.trim()).length > 30) return;
+    const name = normalizeBingoName(nameInput.value);
+    if (editingId && !renameSavedBingo(editingId, name)) return;
+    if (editingId === activeBingoId || editingUnsaved) showName(name);
+    dialog.close();
+    renderSavedBingoList();
+  });
   editNameButton.addEventListener("click", () => editName(activeBingoId, activeName));
 
-  function showSavedBingo(card) {
-    activeBingoId = card.id;
-    showName(card.name);
-    activeChecked = [...card.checked];
-    setSelectedSize(card.size); // PNG保存時のファイル名に反映
-    renderBingo(card.bingoData, card.size, activeChecked, (index, value) => {
+  function updateProgress(saved) {
+    const complete = activeChecked.filter(Boolean).length;
+    const total = activeChecked.length;
+    const percent = total ? Math.round(100 * complete / total) : 0;
+    $("checkedCount").textContent = complete + " / " + total + " マス";
+    $("checkedPercent").textContent = percent + "%";
+    $("checkedProgress").max = Math.max(1,total);
+    $("checkedProgress").value = complete;
+    $("resultSaveStatus").textContent = saved ? "自動保存済み" : "未保存";
+    $("resultSaveStatus").className = "status-pill " + (saved ? "success" : "warning");
+  }
+
+  function renderActive(bingoData, size, checked, name) {
+    activeChecked = [...checked];
+    setSelectedSize(size);
+    showName(name);
+    resultPanel.hidden = false;
+    saveBingoArea.style.display = "block";
+    renderBingo(bingoData, size, activeChecked, (index, value) => {
       activeChecked[index] = value;
-      updateSavedBingo(activeBingoId, activeChecked);
+      const saved = activeBingoId ? updateSavedBingo(activeBingoId, activeChecked) : false;
+      updateProgress(saved);
       renderSavedBingoList();
     });
-    saveBingoArea.style.display = "block";
+    updateProgress(!!activeBingoId);
     renderSavedBingoList();
     rememberActiveCard();
+    onActiveChange(true);
+  }
+  function showSavedBingo(card) {
+    activeBingoId = card.id;
+    renderActive(card.bingoData, card.size, card.checked, card.name);
   }
 
   function confirmNewBingoGeneration() {
     const cards = getSavedBingos();
-
-    // 10件未満なら確認不要
-    if (cards.length < MAX_SAVED_BINGOS) {
-      return true;
-    }
-
-    // 最も古いカードを取得
-    const oldest = [...cards].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())[0];
-
-    const oldestDate = new Date(oldest.createdAt);
-
-    const dateLabel = Number.isNaN(oldestDate.getTime()) ? "日時不明" : oldestDate.toLocaleString("ja-JP");
-
-    // 削除されるカードを明示して確認
+    if (cards.length < MAX_SAVED_BINGOS) return true;
+    const oldest = [...cards].sort((a,b) => new Date(a.createdAt) - new Date(b.createdAt))[0];
     return confirm(
-      `保存済みのビンゴが上限の${MAX_SAVED_BINGOS}件に達しています。\n\n` +
-        `新しく生成すると、最も古いカード（${oldest.size}×${oldest.size}・${dateLabel}）が自動削除されます。\n` +
-        `削除されたカードとチェック状況は元に戻せません。\n\n` +
-        `生成を続けますか？`,
+      "保存済みのビンゴが上限の" + MAX_SAVED_BINGOS + "件に達しています。\n\n" +
+      "新しく生成すると、最も古いカード（" + (normalizeBingoName(oldest.name) || "ビンゴカード") + "・" +
+      oldest.size + "×" + oldest.size + "・" + dateLabel(oldest.createdAt) + "）が自動削除されます。\n" +
+      "削除されたカードとチェック状況は元に戻せません。\n\n生成を続けますか？"
     );
   }
-
   function saveNewBingoAndShow(bingoData, size) {
     const card = createSavedBingo(bingoData, size);
-    if (card) {
-      showSavedBingo(card);
-    } else {
-      // 保存に失敗しても表示とチェックは利用できる
+    if (card) showSavedBingo(card);
+    else {
       activeBingoId = null;
-      showName("");
-      activeChecked = bingoData.map((song) => song.title === "FREE");
-      renderBingo(bingoData, size, activeChecked, (index, value) => {
-        activeChecked[index] = value;
-      });
+      renderActive(bingoData, size, bingoData.map(song => song.title === "FREE"), "");
     }
   }
-
-  /* 保存履歴の一括削除 */
-
-  const deleteAllBingosBtn = document.getElementById("deleteAllBingosBtn");
-
-  deleteAllBingosBtn.addEventListener("click", () => {
-    const cards = getSavedBingos();
-
-    if (cards.length === 0) return;
-
-    const confirmed = confirm(`保存済みのビンゴ${cards.length}件をすべて削除します。\n\n` + `チェック状況も含めて削除され、元に戻すことはできません。\n\n` + `本当にすべて削除しますか？`);
-
-    if (!confirmed) return;
-
-    // 保存履歴をすべて削除
-    if (!deleteAllSavedBingos()) return;
-
-    // 表示中のビンゴもクリア
-    activeBingoId = null;
-    activeChecked = [];
-    bingoContainer.replaceChildren();
-    hideName();
-
-    // 画像保存ボタンを非表示
-    saveBingoArea.style.display = "none";
-
-    // 表示中カードのIDも削除
-    rememberActiveCard();
-
-    // 保存履歴一覧を更新
-    renderSavedBingoList();
-  });
-
-  function renderSavedBingoList() {
-    const list = document.getElementById("savedBingoList");
-    list.replaceChildren();
-    const cards = getSavedBingos();
-    const count = document.getElementById("savedBingoCount");
-
-    count.textContent = `保存件数：${cards.length} / ${MAX_SAVED_BINGOS}件`;
-    count.classList.toggle("is-full", cards.length >= MAX_SAVED_BINGOS);
-
-    deleteAllBingosBtn.disabled = cards.length === 0;
-
-    if (!cards.length) {
-      const message = document.createElement("p");
-      message.textContent = "保存済みのビンゴはありません。";
-      list.appendChild(message);
-      return;
-    }
-    cards.forEach((card, index) => {
-      const row = document.createElement("div");
-      row.className = "saved-bingo-row";
-      if (card.id === activeBingoId) row.classList.add("is-active");
-      const completed = card.checked.filter(Boolean).length;
-      const date = new Date(card.createdAt);
-      const title = document.createElement("span");
-      title.className = "saved-bingo-title";
-      title.style.overflowWrap = "anywhere";
-      title.textContent = `${normalizeBingoName(card.name) || "ビンゴカード"}｜${card.size}×${card.size}｜${Number.isNaN(date.getTime()) ? "日時不明" : date.toLocaleString("ja-JP")}｜${completed}/${card.size ** 2}マス`;
-      const loadButton = document.createElement("button");
-      loadButton.type = "button";
-      loadButton.textContent = card.id === activeBingoId ? "表示中" : "開く";
-      loadButton.disabled = card.id === activeBingoId;
-      loadButton.addEventListener("click", () => {
-        showSavedBingo(card);
-        scrollToStep(bingoContainer);
-      });
-      const deleteButton = document.createElement("button");
-      deleteButton.type = "button";
-      deleteButton.textContent = "削除";
-      deleteButton.addEventListener("click", () => {
-        if (!confirm("このビンゴカードを削除しますか？")) return;
-        if (!deleteSavedBingo(card.id)) return;
-        if (activeBingoId === card.id) {
-          activeBingoId = null;
-          activeChecked = [];
-          bingoContainer.replaceChildren();
-          hideName();
-          saveBingoArea.style.display = "none";
-          rememberActiveCard();
-        }
-        renderSavedBingoList();
-      });
-      const renameButton = document.createElement("button");
-      renameButton.type = "button";
-      renameButton.textContent = "名前変更";
-      renameButton.addEventListener("click", () => {
-        const latest = getSavedBingos().find((item) => item.id === card.id);
-        if (latest) editName(latest.id, latest.name);
-      });
-      row.append(title, renameButton, loadButton, deleteButton);
-      list.appendChild(row);
-    });
-  }
-
-  // ページを再読み込みした際は最後に表示したカードを復元
-  // active id だけを別途保存（カード本体はbingoStorage.jsが管理）
-  const ACTIVE_ID_KEY = "cheerfulBingo.activeId.v1";
-  // showSavedBingo内で表示したカードのIDを保持する
-  const rememberActiveCard = () => {
-    try {
-      if (activeBingoId) localStorage.setItem(ACTIVE_ID_KEY, activeBingoId);
-      else localStorage.removeItem(ACTIVE_ID_KEY);
-    } catch (error) {
-      console.warn("表示中カードのIDを保存できませんでした", error);
-    }
-  };
 
   function clearActiveBingo() {
     activeBingoId = null;
     activeChecked = [];
+    activeName = "";
     bingoContainer.replaceChildren();
-    hideName();
+    nameBar.hidden = true;
+    resultPanel.hidden = true;
     saveBingoArea.style.display = "none";
     rememberActiveCard();
     renderSavedBingoList();
+    onActiveChange(false);
   }
+  deleteAllBingosBtn.addEventListener("click", () => {
+    const cards = getSavedBingos();
+    if (!cards.length) return;
+    if (!confirm("保存済みのビンゴ" + cards.length + "件をすべて削除します。\nチェック状況も含めて削除され、元に戻すことはできません。\n\n本当にすべて削除しますか？")) return;
+    if (deleteAllSavedBingos()) clearActiveBingo();
+  });
+
+  function renderSavedBingoList() {
+    const list = $("savedBingoList");
+    const previousScroll = list.scrollTop;
+    list.replaceChildren();
+    const cards = getSavedBingos();
+    const count = $("savedBingoCount");
+    count.textContent = cards.length + " / " + MAX_SAVED_BINGOS + "件";
+    count.classList.toggle("is-full", cards.length >= MAX_SAVED_BINGOS);
+    $("navSavedCount").textContent = cards.length;
+    deleteAllBingosBtn.disabled = !cards.length;
+    if (!cards.length) {
+      const message = document.createElement("p");
+      message.className = "history-empty";
+      message.textContent = "保存済みのビンゴはありません。カードを作成するとここに表示されます。";
+      list.append(message);
+      return;
+    }
+    for (const card of cards) {
+      const row = document.createElement("div");
+      row.className = "saved-bingo-row" + (card.id === activeBingoId ? " is-active" : "");
+      const completed = card.checked.filter(Boolean).length;
+      const total = card.size ** 2;
+
+      const thumb = document.createElement("div");
+      thumb.className = "history-thumb";
+      thumb.setAttribute("aria-hidden","true");
+      thumb.style.setProperty("--size",card.size);
+      for (const checked of card.checked) {
+        const tile = document.createElement("i");
+        if (checked) tile.className = "checked";
+        thumb.append(tile);
+      }
+
+      const info = document.createElement("div");
+      info.className = "history-info";
+      const title = document.createElement("strong");
+      title.className = "saved-bingo-title";
+      title.textContent = normalizeBingoName(card.name) || "ビンゴカード";
+      const meta = document.createElement("div");
+      meta.className = "history-meta";
+      for (const value of [card.size + "×" + card.size, dateLabel(card.createdAt), completed + "/" + total + "マス"]) {
+        const item = document.createElement("span"); item.textContent = value; meta.append(item);
+      }
+      const progress = document.createElement("progress");
+      progress.className = "history-progress";
+      progress.max = total;
+      progress.value = completed;
+      progress.setAttribute("aria-label", "チェック進捗");
+      info.append(title, meta, progress);
+
+      const actions = document.createElement("div");
+      actions.className = "history-actions";
+      const load = document.createElement("button");
+      load.type = "button";
+      load.className = "primary-button";
+      load.textContent = card.id === activeBingoId ? "表示中" : "開く";
+      // 表示中でもカードへジャンプできるようにする
+      load.addEventListener("click", () => {
+        if (card.id !== activeBingoId) {
+          const latest = getSavedBingos().find(item => item.id === card.id);
+          if (latest) showSavedBingo(latest);
+        }
+        scrollToStep(bingoContainer);
+      });
+      const rename = document.createElement("button");
+      rename.type = "button";
+      rename.className = "secondary-button";
+      rename.textContent = "名前変更";
+      rename.addEventListener("click", () => {
+        const latest = getSavedBingos().find(item => item.id === card.id);
+        if (latest) editName(latest.id,latest.name);
+      });
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "danger-button";
+      remove.textContent = "削除";
+      remove.addEventListener("click", () => {
+        if (!confirm("このビンゴカードを削除しますか？")) return;
+        if (!deleteSavedBingo(card.id)) return;
+        if (card.id === activeBingoId) clearActiveBingo();
+        else renderSavedBingoList();
+      });
+      actions.append(load, rename, remove);
+      row.append(thumb,info,actions);
+      list.append(row);
+    }
+    list.scrollTop = previousScroll;
+  }
+
   function restoreLastBingo() {
     const cards = getSavedBingos();
-    let savedActiveId = null;
-    try {
-      savedActiveId = localStorage.getItem(ACTIVE_ID_KEY);
-    } catch (error) {}
-    const card = cards.find((item) => item.id === savedActiveId) || cards[0];
+    let id = null;
+    try { id = localStorage.getItem(ACTIVE_ID_KEY); } catch (error) {}
+    const card = cards.find(item => item.id === id) || cards[0];
     if (card) showSavedBingo(card);
   }
+
   return { getActiveBingoName: () => activeName, showSavedBingo, confirmNewBingoGeneration, saveNewBingoAndShow, renderSavedBingoList, clearActiveBingo, restoreLastBingo };
 }
